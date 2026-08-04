@@ -27,7 +27,7 @@ class SetupPatternActivity : AppCompatActivity() {
 
         binding.patternLockView.onPatternComplete = { pattern ->
             if (pattern.length < 4) {
-                binding.tvInstruction.text = "Mật khẩu phải nối ít nhất 4 điểm. Thử lại."
+                binding.tvInstruction.text = "Mật khẩu phải nối ít nhất 4 điểm\nThử lại"
                 binding.patternLockView.setErrorState()
                 Handler(Looper.getMainLooper()).postDelayed({
                     binding.patternLockView.resetPattern()

@@ -122,6 +122,24 @@ class PatternLockView @JvmOverloads constructor(
                 inProgressY = y
                 val index = getHitPoint(x, y)
                 if (index != -1 && !pattern.contains(index)) {
+                    if (pattern.isNotEmpty()) {
+                        val lastIndex = pattern.last()
+                        val r1 = lastIndex / cols
+                        val c1 = lastIndex % cols
+                        val r2 = index / cols
+                        val c2 = index % cols
+                        
+                        // Nếu khoảng cách giữa 2 điểm (theo row và col) là số chẵn, 
+                        // nghĩa là có một điểm nằm chính giữa chúng trên grid 3x3.
+                        if (kotlin.math.abs(r1 - r2) % 2 == 0 && kotlin.math.abs(c1 - c2) % 2 == 0) {
+                            val midRow = (r1 + r2) / 2
+                            val midCol = (c1 + c2) / 2
+                            val midIndex = midRow * cols + midCol
+                            if (!pattern.contains(midIndex)) {
+                                pattern.add(midIndex)
+                            }
+                        }
+                    }
                     pattern.add(index)
                 }
                 invalidate()
