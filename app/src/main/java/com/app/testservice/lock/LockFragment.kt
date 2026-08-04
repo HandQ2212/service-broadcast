@@ -38,6 +38,20 @@ class LockFragment : Fragment() {
         }
 
         binding.btnStartLockService.setOnClickListener {
+            val prefs = requireContext().getSharedPreferences("LockPrefs", Context.MODE_PRIVATE)
+            val savedPattern = prefs.getString("PATTERN_PASSWORD", null)
+            val lockedApps = prefs.getStringSet("LOCKED_APPS", null)
+
+            if (savedPattern.isNullOrEmpty()) {
+                Toast.makeText(requireContext(), "Vui lòng cài đặt mật khẩu trước khi bật!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            if (lockedApps.isNullOrEmpty()) {
+                Toast.makeText(requireContext(), "Vui lòng chọn ít nhất 1 ứng dụng để khóa!", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
             (requireActivity() as? com.app.testservice.MainActivity)?.startLockService()
             binding.root.postDelayed({ updateUIState() }, 500)
         }
