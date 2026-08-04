@@ -5,8 +5,6 @@ import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
-import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
@@ -15,46 +13,17 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.lifecycleScope
+import androidx.fragment.app.Fragment
 import com.app.testservice.databinding.ActivityMainBinding
 import com.app.testservice.lock.AppDataManager
-import com.app.testservice.lock.AppSelectionActivity
-import com.app.testservice.lock.SetupPatternActivity
+import com.app.testservice.lock.LockFragment
 import com.app.testservice.service.LockService
 import com.app.testservice.service.ShimejiService
-import kotlinx.coroutines.launch
+import com.app.testservice.shimeji.ShimejiFragment
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
-
-    override fun onResume() {
-        super.onResume()
-        updateUIState()
-    }
-
-    private fun updateUIState() {
-        val isLockRunning = LockService.isRunning
-        val isShimejiRunning = ShimejiService.isRunning
-
-        binding.dotAppLock.visibility = if (isLockRunning) android.view.View.VISIBLE else android.view.View.GONE
-        binding.btnStopLockService.isEnabled = isLockRunning
-        binding.btnStartLockService.isEnabled = !isLockRunning
-
-        binding.btnStartLockService.backgroundTintList = ColorStateList.valueOf(if (isLockRunning) Color.GRAY else Color.parseColor("#4CAF50"))
-        binding.btnStopLockService.backgroundTintList = ColorStateList.valueOf(if (isLockRunning) Color.parseColor("#F44336") else Color.GRAY)
-        binding.btnStartLockService.setTextColor(Color.WHITE)
-        binding.btnStopLockService.setTextColor(Color.WHITE)
-
-        binding.dotShimeji.visibility = if (isShimejiRunning) android.view.View.VISIBLE else android.view.View.GONE
-        binding.btnStopShimejiService.isEnabled = isShimejiRunning
-        binding.btnStartShimejiService.isEnabled = !isShimejiRunning
-        
-        binding.btnStartShimejiService.backgroundTintList = ColorStateList.valueOf(if (isShimejiRunning) Color.GRAY else Color.parseColor("#4CAF50"))
-        binding.btnStopShimejiService.backgroundTintList = ColorStateList.valueOf(if (isShimejiRunning) Color.parseColor("#F44336") else Color.GRAY)
-        binding.btnStartShimejiService.setTextColor(Color.WHITE)
-        binding.btnStopShimejiService.setTextColor(Color.WHITE)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,78 +33,40 @@ class MainActivity : AppCompatActivity() {
         // Pre-load apps in background and register BroadcastReceiver
         AppDataManager.initialize(applicationContext)
 
-        // Lock Service buttons
-        binding.btnSetupPattern.setOnClickListener {
-            startActivity(Intent(this, SetupPatternActivity::class.java))
-        }
-
-        binding.btnSelectApps.setOnClickListener {
-            startActivity(Intent(this, AppSelectionActivity::class.java))
-        }
-
-        binding.btnStartLockService.setOnClickListener {
-            startLockService()
-        }
-
-        binding.btnStopLockService.setOnClickListener {
-            val intent = Intent(this, LockService::class.java).apply {
-                action = LockService.Actions.STOP.toString()
-            }
-            startService(intent)
-            LockService.isRunning = false // Optimistic update
-            updateUIState()
-            Toast.makeText(this, "Đã tắt Lock Service", Toast.LENGTH_SHORT).show()
-        }
-
-        binding.btnStartShimejiService.setOnClickListener {
-            if (checkOverlayPermission()) {
-                val intent = Intent(this, ShimejiService::class.java).apply {
-                    action = ShimejiService.Actions.START.toString()
+        // Thiết lập Navigation
+        binding.bottomNavigationView.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_lock -> {
+                    loadFragment(LockFragment())
+                    true
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(intent)
-                } else {
-                    startService(intent)
+                R.id.nav_shimeji -> {
+                    loadFragment(ShimejiFragment())
+                    true
                 }
-                ShimejiService.isRunning = true // Optimistic update
-                updateUIState()
-                Toast.makeText(this, "Đã bật Shimeji Service", Toast.LENGTH_SHORT).show()
+                else -> false
             }
         }
 
-        binding.btnStopShimejiService.setOnClickListener {
-            val intent = Intent(this, ShimejiService::class.java).apply {
-                action = ShimejiService.Actions.STOP.toString()
-            }
-            startService(intent)
-            ShimejiService.isRunning = false // Optimistic update
-            updateUIState()
-            Toast.makeText(this, "Đã tắt Shimeji Service", Toast.LENGTH_SHORT).show()
-        }
-
-        binding.btnSpawnPet.setOnClickListener {
-            val intent = Intent(this, ShimejiService::class.java).apply {
-                action = ShimejiService.Actions.SPAWN_PET.toString()
-                putExtra("EXTRA_RES_ID", R.drawable.pet_sprite) // Dùng ảnh mèo đen
-            }
-            startService(intent)
-        }
-
-        binding.btnClearPets.setOnClickListener {
-            val intent = Intent(this, ShimejiService::class.java).apply {
-                action = ShimejiService.Actions.CLEAR_ALL.toString()
-            }
-            startService(intent)
+        // Mặc định load màn hình Lock
+        if (savedInstanceState == null) {
+            loadFragment(LockFragment())
         }
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, 0)
             insets
         }
     }
 
-    private fun checkOverlayPermission(): Boolean {
+    private fun loadFragment(fragment: Fragment) {
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.fragmentContainer, fragment)
+            .commit()
+    }
+
+    fun checkOverlayPermission(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
@@ -149,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
-    private fun startLockService() {
+    fun startLockService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(
                 Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
@@ -177,7 +108,6 @@ class MainActivity : AppCompatActivity() {
                 startService(intent)
             }
             LockService.isRunning = true // Optimistic update
-            updateUIState()
             Toast.makeText(this, "Đã bật Lock Service", Toast.LENGTH_SHORT).show()
         }
     }
@@ -199,5 +129,20 @@ class MainActivity : AppCompatActivity() {
             )
         }
         return mode == AppOpsManager.MODE_ALLOWED
+    }
+    
+    fun isShimejiServiceRunning(): Boolean {
+        return isServiceRunning(ShimejiService::class.java)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isServiceRunning(serviceClass: Class<*>): Boolean {
+        val manager = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        for (service in manager.getRunningServices(Int.MAX_VALUE)) {
+            if (serviceClass.name == service.service.className) {
+                return true
+            }
+        }
+        return false
     }
 }

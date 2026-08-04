@@ -57,6 +57,7 @@ class ShimejiService : Service() {
     private var screenWidth = 1080
     private var screenHeight = 1920
     private var isGameLoopRunning = false
+    private var isInitialized = false
 
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -67,6 +68,19 @@ class ShimejiService : Service() {
         }
     }
 
+    private val configReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "com.app.testservice.UPDATE_SHIMEJI_CONFIG") {
+                val newSize = intent.getFloatExtra("EXTRA_SIZE_SCALE", 1.0f)
+                val newSpeed = intent.getFloatExtra("EXTRA_SPEED_SCALE", 1.0f)
+                petList.toList().forEach { pet ->
+                    pet.updateConfig(newSize, newSpeed)
+                }
+            }
+        }
+    }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag")
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -77,7 +91,18 @@ class ShimejiService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
         }
-        registerReceiver(screenStateReceiver, filter)
+        
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(screenStateReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(screenStateReceiver, filter)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(configReceiver, IntentFilter("com.app.testservice.UPDATE_SHIMEJI_CONFIG"), Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(configReceiver, IntentFilter("com.app.testservice.UPDATE_SHIMEJI_CONFIG"))
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -89,14 +114,22 @@ class ShimejiService : Service() {
             isRunning = true
             startForegroundServiceInternal()
             if (petList.isEmpty()) {
+                Log.d("ShimejiService", "onStartCommand: petList is empty, restoring state")
                 restorePetsState()
+            } else {
+                Log.d("ShimejiService", "onStartCommand: petList size = ${petList.size}")
             }
+            isInitialized = true
             startGameLoop()
         } else {
             when (action) {
                 Actions.SPAWN_PET.toString() -> {
-                    val resId = intent.getIntExtra("EXTRA_RES_ID", R.drawable.pet_sprite)
-                    spawnPet(resId, Random.nextInt(100, screenWidth - 200), 200)
+                    if (isInitialized) {
+                        val resId = intent.getIntExtra("EXTRA_RES_ID", R.drawable.pet_sprite)
+                        val sizeScale = intent.getFloatExtra("EXTRA_SIZE_SCALE", 1.0f)
+                        val speedScale = intent.getFloatExtra("EXTRA_SPEED_SCALE", 1.0f)
+                        spawnPet(resId, sizeScale, speedScale)
+                    }
                 }
 
                 Actions.CLEAR_ALL.toString() -> {
@@ -104,6 +137,7 @@ class ShimejiService : Service() {
                 }
 
                 Actions.STOP.toString() -> {
+                    clearAllPets()
                     stopSelf()
                 }
             }
@@ -126,32 +160,45 @@ class ShimejiService : Service() {
                         val state = State.valueOf(parts[3])
                         val vx = parts[4].toInt()
                         val vy = parts[5].toInt()
-                        val pet = ShimejiPet(this, windowManager, resId, x, y, state, vx, vy)
-                        Log.d("Log pet", pet.toString())
+                        val sizeScale = if (parts.size >= 7) parts[6].toFloat() else 1.0f
+                        val speedScale = if (parts.size >= 8) parts[7].toFloat() else 1.0f
+                        val pet = ShimejiPet(this, windowManager, resId, x, y, sizeScale, speedScale, state, vx, vy)
                         petList.add(pet)
+                        Log.d("ShimejiService", "restorePetsState: restored pet, current size=${petList.size}")
                     }
                 } catch (e: Exception) {
+                    Log.e("ShimejiService", "restorePetsState: failed to restore a pet", e)
                     e.printStackTrace()
                 }
             }
         }
         if (petList.isEmpty()) {
-            spawnPet(R.drawable.pet_sprite, 100, 300)
-            spawnPet(R.drawable.pet_sprite, 500, 300)
+            Log.d("ShimejiService", "restorePetsState: no pets restored, spawning defaults")
+//            spawnPet(R.drawable.pet_sprite, 1.0f, 1.0f)
+//            spawnPet(R.drawable.pet_sprite, 1.0f, 1.0f)
+        } else {
+            Log.d("ShimejiService", "restorePetsState: successfully restored ${petList.size} pets")
         }
     }
 
-    private fun savePetsState() {
-        val prefs = getSharedPreferences("ShimejiPrefs", MODE_PRIVATE)
+    private fun savePetsState(sync: Boolean = true) {
+        if (!isInitialized) {
+            Log.d("ShimejiService", "savePetsState: aborting because isInitialized=false")
+            return // Không lưu đè nếu service chưa khởi tạo xong
+        }
+        
+        val prefs = getSharedPreferences("ShimejiPrefs", Context.MODE_PRIVATE)
         if (petList.isEmpty()) {
-            prefs.edit { remove("PET_STATE") }
+            Log.d("ShimejiService", "savePetsState: list is empty, removing PET_STATE")
+            if (sync) prefs.edit().remove("PET_STATE").commit() else prefs.edit().remove("PET_STATE").apply()
             return
         }
         val sb = StringBuilder()
         petList.forEach { pet ->
-            sb.append("${pet.imageResId},${pet.x},${pet.y},${pet.state.name},${pet.vx},${pet.vy}|")
+            sb.append("${pet.imageResId},${pet.x},${pet.y},${pet.state.name},${pet.vx},${pet.vy},${pet.sizeScale},${pet.speedScale}|")
         }
-        prefs.edit { putString("PET_STATE", sb.toString()) }
+        if (sync) prefs.edit().putString("PET_STATE", sb.toString()).commit() else prefs.edit().putString("PET_STATE", sb.toString()).apply()
+        // Log.d("ShimejiService", "savePetsState: saved state to SharedPreferences")
     }
 
     private fun startForegroundServiceInternal() {
@@ -179,28 +226,49 @@ class ShimejiService : Service() {
         }
     }
 
-    private fun spawnPet(imageResId: Int, startX: Int, startY: Int) {
-        if (petList.size >= 8) return
-        Log.d("Check bitmap", "$imageResId")
-        val pet = ShimejiPet(this, windowManager, imageResId, startX, startY)
+    private fun spawnPet(imageResId: Int, sizeScale: Float, speedScale: Float) {
+        if (petList.size >= 8) {
+            Log.d("ShimejiService", "spawnPet: limit reached (8), aborting")
+            return
+        }
+        Log.d("Check bitmap", "${imageResId}")
+        val pet = ShimejiPet(this, windowManager, imageResId, Random.nextInt(100, screenWidth - 200), 200, sizeScale, speedScale)
         petList.add(pet)
+        Log.d("ShimejiService", "spawnPet: added new pet, new size=${petList.size}")
     }
 
     private fun clearAllPets() {
+        Log.d("ShimejiService", "clearAllPets: removing ${petList.size} pets")
         petList.forEach { it.remove() }
         petList.clear()
+        Log.d("ShimejiService", "clearAllPets: petList is now empty")
     }
 
     private fun startGameLoop() {
         if (isGameLoopRunning) return
         isGameLoopRunning = true
+        Log.d("ShimejiService", "startGameLoop: loop started with ${petList.size} pets")
 
-        serviceScope.launch {
+        serviceScope.launch(Dispatchers.Default) {
             while (isActive && isGameLoopRunning) {
-                petList.forEach { pet ->
-                    pet.updatePhysics(screenWidth, screenHeight)
+                val currentPets = petList.toList()
+                currentPets.forEach { pet ->
+                    pet.calculatePhysics(screenWidth, screenHeight)
+                }
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    currentPets.forEach { pet ->
+                        pet.updateUI()
+                    }
                 }
                 delay(33) // ~30 FPS
+            }
+        }
+        serviceScope.launch {
+            while (isActive && isGameLoopRunning) {
+                delay(2000) // Lưu lại mỗi 2 giây
+                if (isInitialized) {
+                    savePetsState(sync = false)
+                }
             }
         }
     }
@@ -221,9 +289,14 @@ class ShimejiService : Service() {
         savePetsState()
         super.onDestroy()
         isRunning = false
+        try {
+            unregisterReceiver(configReceiver)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
         pauseGameLoop()
         unregisterReceiver(screenStateReceiver)
-        clearAllPets()
+//        clearAllPets()
         serviceScope.coroutineContext.cancelChildren()
     }
 
@@ -231,7 +304,6 @@ class ShimejiService : Service() {
         savePetsState()
         super.onTaskRemoved(rootIntent)
 
-        // Tạo Intent để gọi lại chính service này
         val restartServiceIntent = Intent(applicationContext, ShimejiService::class.java).apply {
             action = Actions.START.toString()
         }
@@ -269,6 +341,8 @@ class ShimejiService : Service() {
         val imageResId: Int,
         initialX: Int,
         initialY: Int,
+        var sizeScale: Float = 1.0f,
+        var speedScale: Float = 1.0f,
         initialState: State = State.FALLING,
         initialVx: Int = 0,
         initialVy: Int = 0
@@ -291,7 +365,14 @@ class ShimejiService : Service() {
         var vy = initialVy
 
 
-        private val petSize = (80 * context.resources.displayMetrics.density).toInt()
+        private val basePetSize = (80 * context.resources.displayMetrics.density).toInt()
+        var petSize = (basePetSize * sizeScale).toInt()
+
+        fun updateConfig(newSizeScale: Float, newSpeedScale: Float) {
+            this.sizeScale = newSizeScale
+            this.speedScale = newSpeedScale
+            this.petSize = (basePetSize * sizeScale).toInt()
+        }
 
         private var frameCounter = 0
 
@@ -463,12 +544,12 @@ class ShimejiService : Service() {
             }
         }
 
-        fun updatePhysics(screenWidth: Int, screenHeight: Int) {
+        fun calculatePhysics(screenWidth: Int, screenHeight: Int) {
             if (state == State.DRAGGED) return
 
             val groundLevel = screenHeight - petSize - 50
             val rightEdge = screenWidth - petSize
-            val speed = 5
+            val speed = (5 * speedScale).toInt()
 
             when (state) {
                 // -------------------------------------------------------------
@@ -575,6 +656,10 @@ class ShimejiService : Service() {
                 }
             }
 
+        }
+
+        fun updateUI() {
+            if (state == State.DRAGGED) return
             updateAnimation()
             updateViewLayout()
         }
@@ -633,10 +718,22 @@ class ShimejiService : Service() {
         }
 
         private fun updateViewLayout() {
+            val currentView = view ?: return
             params.x = x
             params.y = y
+            params.width = petSize
+            params.height = petSize
             try {
-                windowManager.updateViewLayout(view, params)
+                windowManager.updateViewLayout(currentView, params)
+            } catch (e: IllegalArgumentException) {
+                // Hệ điều hành trên một số máy (như Xiaomi, Oppo) tự động gỡ toàn bộ View của app khi vuốt tắt đa nhiệm
+                // Dù service (tiến trình :shimeji) vẫn đang chạy. Ta cần add lại view.
+                Log.e("ShimejiService", "View bị detach, đang thử add lại...", e)
+                try {
+                    windowManager.addView(currentView, params)
+                } catch (addException: Exception) {
+                    Log.e("ShimejiService", "Không thể add lại view", addException)
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
             }

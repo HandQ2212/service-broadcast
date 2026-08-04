@@ -64,6 +64,7 @@
             android:name=".service.ShimejiService"
             android:enabled="true"
             android:exported="false"
+            android:process=":shimeji"
             android:foregroundServiceType="specialUse|dataSync">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
