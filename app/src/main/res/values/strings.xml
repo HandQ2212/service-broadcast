@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Test Service</string>
+    <string name="click_me_to_start_lock_service">Click me to start Lock Service</string>
+    <string name="click_me_to_stop_lock_service">Click me to stop Lock Service</string>
+</resources>
