@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.app.testservice.MainActivity
 import com.app.testservice.R
 import com.app.testservice.databinding.FragmentShimejiBinding
@@ -22,6 +23,8 @@ class ShimejiFragment : Fragment() {
 
     private var _binding: FragmentShimejiBinding? = null
     private val binding get() = _binding!!
+    
+    private lateinit var characterAdapter: CharacterAdapter
 
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?,
@@ -46,6 +49,19 @@ class ShimejiFragment : Fragment() {
         binding.sbSpeed.progress = (savedSpeedScale * 10).toInt()
         binding.tvSize.text = String.format("Kích thước: %.1fx", savedSizeScale)
         binding.tvSpeed.text = String.format("Tốc độ: %.1fx", savedSpeedScale)
+
+        // Khởi tạo danh sách nhân vật
+        val characters = listOf(
+            ShimejiCharacter("dog", "Chó (Dog)", R.drawable.pet_sprite),
+            ShimejiCharacter("cat", "Mèo (Cat)", R.drawable.cat_sprite)
+        )
+        
+        characterAdapter = CharacterAdapter(characters) { selectedCharacter ->
+            // Có thể xử lý khi chọn nhân vật (ví dụ: phát tiếng kêu, log...)
+        }
+        
+        binding.rvCharacters.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvCharacters.adapter = characterAdapter
 
         fun sendConfigBroadcast(forceCommit: Boolean = false) {
             val sizeScale = binding.sbSize.progress / 100f
@@ -96,7 +112,8 @@ class ShimejiFragment : Fragment() {
 
         binding.btnSpawnPet.setOnClickListener {
             if ((requireActivity() as? com.app.testservice.MainActivity)?.checkOverlayPermission() == true) {
-                val resId = if (binding.rbDog.isChecked) R.drawable.pet_sprite else R.drawable.cat_sprite
+                val selectedCharacter = characterAdapter.getSelectedCharacter()
+                val resId = selectedCharacter.resId
                 val sizeScale = binding.sbSize.progress / 100f
                 val speedScale = binding.sbSpeed.progress / 10f
 
@@ -126,7 +143,7 @@ class ShimejiFragment : Fragment() {
                 }
                 requireContext().startService(intent)
             } else {
-                Toast.makeText(requireContext(), "Service chưa bật", Toast.LENGTH_SHORT).show()
+//                Toast.makeText(requireContext(), "Service chưa bật", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -142,7 +159,7 @@ class ShimejiFragment : Fragment() {
                 }
                 
                 binding.root.postDelayed({ updateUIState() }, 500)
-                Toast.makeText(requireContext(), "Đã bật Shimeji Service", Toast.LENGTH_SHORT).show()
+//                Toast.makeText(requireContext(), "Đã bật Shimeji Service", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -153,7 +170,7 @@ class ShimejiFragment : Fragment() {
             requireContext().startService(intent)
             
             binding.root.postDelayed({ updateUIState() }, 500)
-            Toast.makeText(requireContext(), "Đã tắt Shimeji Service", Toast.LENGTH_SHORT).show()
+//            Toast.makeText(requireContext(), "Đã tắt Shimeji Service", Toast.LENGTH_SHORT).show()
         }
     }
 
