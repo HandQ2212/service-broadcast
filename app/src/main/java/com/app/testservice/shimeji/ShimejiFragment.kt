@@ -50,11 +50,8 @@ class ShimejiFragment : Fragment() {
         binding.tvSize.text = String.format("Kích thước: %.1fx", savedSizeScale)
         binding.tvSpeed.text = String.format("Tốc độ: %.1fx", savedSpeedScale)
 
-        // Khởi tạo danh sách nhân vật
-        val characters = listOf(
-            ShimejiCharacter("dog", "Chó (Dog)", R.drawable.pet_sprite),
-            ShimejiCharacter("cat", "Mèo (Cat)", R.drawable.cat_sprite)
-        )
+        // Lấy danh sách nhân vật từ Registry
+        val characters = CharacterRegistry.characters
         
         characterAdapter = CharacterAdapter(characters) { selectedCharacter ->
             // Có thể xử lý khi chọn nhân vật (ví dụ: phát tiếng kêu, log...)
@@ -113,13 +110,12 @@ class ShimejiFragment : Fragment() {
         binding.btnSpawnPet.setOnClickListener {
             if ((requireActivity() as? com.app.testservice.MainActivity)?.checkOverlayPermission() == true) {
                 val selectedCharacter = characterAdapter.getSelectedCharacter()
-                val resId = selectedCharacter.resId
                 val sizeScale = binding.sbSize.progress / 100f
                 val speedScale = binding.sbSpeed.progress / 10f
 
                 val intent = Intent(requireContext(), ShimejiService::class.java).apply {
                     action = ShimejiService.Actions.SPAWN_PET.toString()
-                    putExtra("EXTRA_RES_ID", resId)
+                    putExtra("EXTRA_CHARACTER_ID", selectedCharacter.id)
                     putExtra("EXTRA_SIZE_SCALE", sizeScale)
                     putExtra("EXTRA_SPEED_SCALE", speedScale)
                 }

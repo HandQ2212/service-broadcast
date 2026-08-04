@@ -27,6 +27,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.app.testservice.R
+import com.app.testservice.shimeji.CharacterRegistry
 import com.app.testservice.shimeji.SpriteView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,28 @@ class ShimejiService : Service() {
         var isRunning = false
         private const val NOTIFICATION_ID = 1001
         private const val CHANNEL_ID = "shimeji_service_channel"
+    }
+
+    object BitmapCache {
+        private val cache = mutableMapOf<Int, Bitmap>()
+        fun getBitmap(context: Context, resId: Int): Bitmap? {
+            if (cache[resId] == null) {
+                val drawable = ContextCompat.getDrawable(context, resId)
+                if (drawable is BitmapDrawable) {
+                    cache[resId] = drawable.bitmap
+                } else if (drawable != null) {
+                    val bmp = androidx.core.graphics.createBitmap(
+                        if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 100,
+                        if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 100
+                    )
+                    val canvas = Canvas(bmp)
+                    drawable.setBounds(0, 0, canvas.width, canvas.height)
+                    drawable.draw(canvas)
+                    cache[resId] = bmp
+                }
+            }
+            return cache[resId]
+        }
     }
 
     enum class State { IDLE, WALKING, FALLING, CLIMBING_LEFT, CLIMBING_RIGHT, WALKING_CEILING, DRAGGED }
@@ -125,10 +148,10 @@ class ShimejiService : Service() {
             when (action) {
                 Actions.SPAWN_PET.toString() -> {
                     if (isInitialized) {
-                        val resId = intent.getIntExtra("EXTRA_RES_ID", R.drawable.pet_sprite)
+                        val characterId = intent.getStringExtra("EXTRA_CHARACTER_ID") ?: "dog"
                         val sizeScale = intent.getFloatExtra("EXTRA_SIZE_SCALE", 1.0f)
                         val speedScale = intent.getFloatExtra("EXTRA_SPEED_SCALE", 1.0f)
-                        spawnPet(resId, sizeScale, speedScale)
+                        spawnPet(characterId, sizeScale, speedScale)
                     }
                 }
 
@@ -154,7 +177,10 @@ class ShimejiService : Service() {
                 try {
                     val parts = petString.split(",")
                     if (parts.size >= 6) {
-                        val resId = parts[0].toInt()
+                        val firstPart = parts[0]
+                        val characterId = if (firstPart == R.drawable.pet_sprite.toString()) "dog" 
+                                          else if (firstPart == R.drawable.cat_sprite.toString()) "cat"
+                                          else firstPart
                         val x = parts[1].toInt()
                         val y = parts[2].toInt()
                         val state = State.valueOf(parts[3])
@@ -162,7 +188,7 @@ class ShimejiService : Service() {
                         val vy = parts[5].toInt()
                         val sizeScale = if (parts.size >= 7) parts[6].toFloat() else 1.0f
                         val speedScale = if (parts.size >= 8) parts[7].toFloat() else 1.0f
-                        val pet = ShimejiPet(this, windowManager, resId, x, y, sizeScale, speedScale, state, vx, vy)
+                        val pet = ShimejiPet(this, windowManager, characterId, x, y, sizeScale, speedScale, state, vx, vy)
                         petList.add(pet)
                         Log.d("ShimejiService", "restorePetsState: restored pet, current size=${petList.size}")
                     }
@@ -195,7 +221,7 @@ class ShimejiService : Service() {
         }
         val sb = StringBuilder()
         petList.forEach { pet ->
-            sb.append("${pet.imageResId},${pet.x},${pet.y},${pet.state.name},${pet.vx},${pet.vy},${pet.sizeScale},${pet.speedScale}|")
+            sb.append("${pet.characterId},${pet.x},${pet.y},${pet.state.name},${pet.vx},${pet.vy},${pet.sizeScale},${pet.speedScale}|")
         }
         if (sync) prefs.edit().putString("PET_STATE", sb.toString()).commit() else prefs.edit().putString("PET_STATE", sb.toString()).apply()
         // Log.d("ShimejiService", "savePetsState: saved state to SharedPreferences")
@@ -226,13 +252,12 @@ class ShimejiService : Service() {
         }
     }
 
-    private fun spawnPet(imageResId: Int, sizeScale: Float, speedScale: Float) {
+    private fun spawnPet(characterId: String, sizeScale: Float, speedScale: Float) {
         if (petList.size >= 8) {
             Log.d("ShimejiService", "spawnPet: limit reached (8), aborting")
             return
         }
-        Log.d("Check bitmap", "${imageResId}")
-        val pet = ShimejiPet(this, windowManager, imageResId, Random.nextInt(100, screenWidth - 200), 200, sizeScale, speedScale)
+        val pet = ShimejiPet(this, windowManager, characterId, Random.nextInt(100, screenWidth - 200), 200, sizeScale, speedScale)
         petList.add(pet)
         Log.d("ShimejiService", "spawnPet: added new pet, new size=${petList.size}")
     }
@@ -338,7 +363,7 @@ class ShimejiService : Service() {
     inner class ShimejiPet(
         private val context: Context,
         private val windowManager: WindowManager,
-        val imageResId: Int,
+        val characterId: String,
         initialX: Int,
         initialY: Int,
         var sizeScale: Float = 1.0f,
@@ -379,39 +404,11 @@ class ShimejiService : Service() {
         init {
             Log.d(
                 "ShimejiService",
-                "Initializing ShimejiPet at $initialX, $initialY, resId=$imageResId"
+                "Initializing ShimejiPet at $initialX, $initialY, characterId=$characterId"
             )
             view = SpriteView(context).apply {
-                var bmp: Bitmap? = null
-                try {
-                    val drawable = ContextCompat.getDrawable(context, imageResId)
-                    if (drawable != null) {
-                        if (drawable is BitmapDrawable) {
-                            bmp = drawable.bitmap
-                        } else {
-                            bmp = createBitmap(
-                                if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 100,
-                                if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 100
-                            )
-                            val canvas = Canvas(bmp)
-                            drawable.setBounds(0, 0, canvas.width, canvas.height)
-                            drawable.draw(canvas)
-                        }
-                    } else {
-                        Log.e("ShimejiService", "getDrawable returned null for resId $imageResId")
-                    }
-                } catch (e: Exception) {
-                    Log.e("ShimejiService", "Error loading drawable", e)
-                }
-
-                if (bmp == null) {
-                    Log.e("ShimejiService", "Failed to load bitmap for resId $imageResId")
-                } else {
-                    Log.d("ShimejiService", "Loaded bitmap size: ${bmp.width}x${bmp.height}")
-                }
-                this.bitmap = bmp
                 this.columns = 12
-                this.rows = 7
+                this.rows = 1
             }
             updateAnimationRow()
 
@@ -444,28 +441,14 @@ class ShimejiService : Service() {
         }
 
         private fun updateAnimationRow() {
-            // Map state to row and frame count based on a 12x7 sprite sheet
-            when (state) {
-                State.IDLE -> {
-                    view?.currentRow = 5
-                    view?.frameCount = 12
-                }
-
-                State.WALKING, State.WALKING_CEILING -> {
-                    view?.currentRow = 6
-                    view?.frameCount = 12
-                }
-
-                State.FALLING, State.DRAGGED -> {
-                    view?.currentRow = 1
-                    view?.frameCount = 12
-                }
-
-                State.CLIMBING_LEFT, State.CLIMBING_RIGHT -> {
-                    view?.currentRow = 2
-                    view?.frameCount = 12
-                }
+            val assets = CharacterRegistry.getCharacter(characterId).assets
+            val resId = when (state) {
+                State.IDLE -> assets.idle
+                State.WALKING, State.WALKING_CEILING -> assets.walk
+                State.FALLING, State.DRAGGED -> assets.fall
+                State.CLIMBING_LEFT, State.CLIMBING_RIGHT -> assets.climb
             }
+            view?.bitmap = BitmapCache.getBitmap(context, resId)
         }
 
         @SuppressLint("ClickableViewAccessibility")
@@ -502,34 +485,33 @@ class ShimejiService : Service() {
 
                         if (deltaX < 10 && deltaY < 10) {
                             state = State.FALLING
-                            vy = -10
-                            if (vx == 0) vx = if (Random.nextBoolean()) 5 else -5
+                            vy = -15
+                            if (x <= wallThreshold) {
+                                vx = 8 // Nhảy ra khỏi tường trái
+                            } else if (x >= rightEdge - wallThreshold) {
+                                vx = -8 // Nhảy ra khỏi tường phải
+                            } else {
+                                if (vx == 0) vx = if (Random.nextBoolean()) 5 else -5
+                            }
                         } else {
                             if (vx == 0) vx = if (Random.nextBoolean()) 5 else -5
 
                             when {
-                                // 1. Thả gần TRẦN NHÀ -> Bám trần bò tiếp
                                 y <= ceilingThreshold -> {
                                     y = 0
                                     state = State.WALKING_CEILING
                                     vy = 0
                                 }
-
-                                // 2. Thả gần TƯỜNG TRÁI -> Bám tường trái bò lên
                                 x <= wallThreshold -> {
                                     x = 0
                                     state = State.CLIMBING_LEFT
                                     vy = -5
                                 }
-
-                                // 3. Thả gần TƯỜNG PHẢI -> Bám tường phải bò lên
                                 x >= rightEdge - wallThreshold -> {
                                     x = rightEdge
                                     state = State.CLIMBING_RIGHT
                                     vy = -5
                                 }
-
-                                // 4. Thả LƠ LỬNG ở giữa màn hình -> Rơi xuống đất
                                 else -> {
                                     state = State.FALLING
                                     vy = 4
@@ -538,7 +520,6 @@ class ShimejiService : Service() {
                         }
                         true
                     }
-
                     else -> false
                 }
             }
@@ -552,9 +533,6 @@ class ShimejiService : Service() {
             val speed = (5 * speedScale).toInt()
 
             when (state) {
-                // -------------------------------------------------------------
-                // 1. RƠI TỰ DO BẰNG TỐC ĐỘ VĂNG (VX)
-                // -------------------------------------------------------------
                 State.FALLING -> {
                     vy += 2 // Trọng lực kéo xuống
                     y += vy
@@ -580,9 +558,6 @@ class ShimejiService : Service() {
                     }
                 }
 
-                // -------------------------------------------------------------
-                // 2. ĐI BỘ TRÊN MẶT ĐẤT
-                // -------------------------------------------------------------
                 State.WALKING -> {
                     y = groundLevel
                     x += if (vx > 0) speed else -speed
@@ -598,68 +573,57 @@ class ShimejiService : Service() {
                     }
                 }
 
-                // -------------------------------------------------------------
-                // 3. LEO TƯỜNG BÊN TRÁI
-                // -------------------------------------------------------------
                 State.CLIMBING_LEFT -> {
                     x = 0
                     y += vy // vy < 0 leo lên, vy > 0 leo xuống
 
-                    if (y <= 0) { // Đụng trần nhà -> Bò sang phải
+                    if (y <= 0) {
                         y = 0
                         state = State.WALKING_CEILING
                         vx = speed
-                    } else if (y >= groundLevel) { // Leo xuống tới đất -> Đi tiếp sang phải
+                    } else if (y >= groundLevel) {
                         y = groundLevel
                         state = State.WALKING
                         vx = speed
                     }
                 }
 
-                // -------------------------------------------------------------
-                // 4. LEO TƯỜNG BÊN PHẢI
-                // -------------------------------------------------------------
                 State.CLIMBING_RIGHT -> {
                     x = rightEdge
                     y += vy
 
-                    if (y <= 0) { // Đụng trần nhà -> Bò sang trái
+                    if (y <= 0) {
                         y = 0
                         state = State.WALKING_CEILING
                         vx = -speed
-                    } else if (y >= groundLevel) { // Leo xuống tới đất -> Đi tiếp sang trái
+                    } else if (y >= groundLevel) {
                         y = groundLevel
                         state = State.WALKING
                         vx = -speed
                     }
                 }
 
-                // -------------------------------------------------------------
-                // 5. BÒ TRÊN TRẦN NHÀ
-                // -------------------------------------------------------------
                 State.WALKING_CEILING -> {
                     y = 0
                     x += if (vx > 0) speed else -speed
 
-                    if (x <= 0) { // Đi hết trần bên trái -> Leo xuống tường trái
+                    if (x <= 0) {
                         x = 0
                         state = State.CLIMBING_LEFT
                         vy = speed
-                    } else if (x >= rightEdge) { // Đi hết trần bên phải -> Leo xuống tường phải
+                    } else if (x >= rightEdge) {
                         x = rightEdge
                         state = State.CLIMBING_RIGHT
                         vy = speed
                     }
                 }
 
-                State.IDLE, State.DRAGGED -> { /* Do nothing */
+                State.IDLE, State.DRAGGED -> {
                 }
             }
-
         }
 
         fun updateUI() {
-            if (state == State.DRAGGED) return
             updateAnimation()
             updateViewLayout()
         }
@@ -667,39 +631,38 @@ class ShimejiService : Service() {
         private fun updateAnimation() {
             frameCounter++
 
-            // Bắt buộc phải gọi nextFrame để SpriteView chuyển ảnh
-            if (frameCounter % 3 == 0) {
+            if (state != State.DRAGGED && frameCounter % 3 == 0) {
                 view?.nextFrame()
             }
 
             when (state) {
                 State.WALKING -> {
                     view?.spriteRotation = 0f
-                    view?.spriteScaleX = if (vx < 0) -1f else 1f
+                    view?.spriteScaleX = if (vx > 0) -1f else 1f
                     view?.spriteScaleY = 1f
                 }
 
                 State.CLIMBING_LEFT -> {
                     view?.spriteRotation = 0f
                     view?.spriteScaleX = 1f
-                    view?.spriteScaleY = 1f
+                    view?.spriteScaleY = if (vy > 0) -1f else 1f
                 }
 
                 State.CLIMBING_RIGHT -> {
                     view?.spriteRotation = 0f
                     view?.spriteScaleX = -1f
-                    view?.spriteScaleY = 1f
+                    view?.spriteScaleY = if (vy > 0) -1f else 1f
                 }
 
                 State.WALKING_CEILING -> {
                     view?.spriteRotation = 0f
-                    view?.spriteScaleX = if (vx < 0) -1f else 1f
+                    view?.spriteScaleX = if (vx > 0) -1f else 1f
                     view?.spriteScaleY = -1f
                 }
 
                 State.FALLING -> {
                     view?.spriteRotation = 0f
-                    view?.spriteScaleX = 1f
+                    view?.spriteScaleX = if (vx > 0) -1f else 1f
                     view?.spriteScaleY = 1f
                 }
 
@@ -711,7 +674,7 @@ class ShimejiService : Service() {
 
                 else -> {
                     view?.spriteRotation = 0f
-                    view?.spriteScaleX = 1f
+                    view?.spriteScaleX = if (vx > 0) -1f else 1f
                     view?.spriteScaleY = 1f
                 }
             }

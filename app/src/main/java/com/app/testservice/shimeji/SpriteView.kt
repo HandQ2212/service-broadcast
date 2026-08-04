@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import android.util.AttributeSet
 import android.util.Log
@@ -15,12 +16,20 @@ class SpriteView @JvmOverloads constructor(
 
     var bitmap: Bitmap? = null
         set(value) {
-            field = value
-            invalidate()
+            if (field != value) {
+                field = value
+                currentFrame = 0
+                currentRow = 0
+                if (value != null) {
+                    columns = Math.max(1, value.width / value.height)
+                    frameCount = columns
+                }
+            }
+            postInvalidate()
         }
 
-    var columns = 12
-    var rows = 7
+    var columns = 4
+    var rows = 1
 
     var currentRow = 0
         set(value) {
@@ -43,6 +52,11 @@ class SpriteView @JvmOverloads constructor(
     var spriteScaleX = 1f
     var spriteScaleY = 1f
     var spriteRotation = 0f
+
+    private val pixelPaint = Paint().apply {
+        isFilterBitmap = false
+        isAntiAlias = false
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -67,7 +81,7 @@ class SpriteView @JvmOverloads constructor(
             drawHeight = height
             drawWidth = (height * aspect).toInt()
         }
-        
+
         val offsetX = (width - drawWidth) / 2
         val offsetY = (height - drawHeight) / 2
         dstRect.set(offsetX, offsetY, offsetX + drawWidth, offsetY + drawHeight)
@@ -75,7 +89,7 @@ class SpriteView @JvmOverloads constructor(
         canvas.save()
         canvas.rotate(spriteRotation, width / 2f, height / 2f)
         canvas.scale(spriteScaleX, spriteScaleY, width / 2f, height / 2f)
-        canvas.drawBitmap(b, srcRect, dstRect, null)
+        canvas.drawBitmap(b, srcRect, dstRect, pixelPaint)
         canvas.restore()
     }
 }

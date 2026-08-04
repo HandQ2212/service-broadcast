@@ -11,15 +11,13 @@ import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.app.testservice.R
 
-data class ShimejiCharacter(val id: String, val name: String, val resId: Int)
-
 class CharacterAdapter(
     private val characters: List<ShimejiCharacter>,
     private var selectedPosition: Int = 0,
     private val onCharacterSelected: (ShimejiCharacter) -> Unit
 ) : RecyclerView.Adapter<CharacterAdapter.CharacterViewHolder>() {
 
-    private val frameCache = mutableMapOf<Int, Bitmap>()
+    private val frameCache = mutableMapOf<String, Bitmap>()
 
     fun getSelectedCharacter(): ShimejiCharacter = characters[selectedPosition]
 
@@ -53,20 +51,20 @@ class CharacterAdapter(
         val character = characters[position]
         holder.tvName.text = character.name
         
-        // Trích xuất frame đầu tiên của spritesheet (giả định 12 cột, 7 hàng)
-        val cachedBitmap = frameCache[character.resId]
+        // Trích xuất frame đầu tiên của spritesheet (12 cột, 1 hàng)
+        val cachedBitmap = frameCache[character.id]
         if (cachedBitmap != null) {
             holder.ivPreview.setImageBitmap(cachedBitmap)
         } else {
-            val fullBitmap = BitmapFactory.decodeResource(holder.itemView.context.resources, character.resId)
+            val fullBitmap = BitmapFactory.decodeResource(holder.itemView.context.resources, character.previewResId)
             if (fullBitmap != null) {
                 val frameWidth = fullBitmap.width / 12
-                val frameHeight = fullBitmap.height / 7
+                val frameHeight = fullBitmap.height // Giờ chỉ còn 1 hàng
                 val frame1 = Bitmap.createBitmap(fullBitmap, 0, 0, frameWidth, frameHeight)
-                frameCache[character.resId] = frame1
+                frameCache[character.id] = frame1
                 holder.ivPreview.setImageBitmap(frame1)
             } else {
-                holder.ivPreview.setImageResource(character.resId) // Fallback
+                holder.ivPreview.setImageResource(character.previewResId) // Fallback
             }
         }
         
